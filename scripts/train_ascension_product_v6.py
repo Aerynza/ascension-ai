@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import random
 import shutil
 import sys
@@ -216,7 +217,10 @@ def main() -> int:
     random.seed(42)
     torch.manual_seed(42)
     checkpoint_dir = ROOT / "checkpoints"
-    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    trial_output = os.environ.get("AERYNZA_TRIAL_OUTPUT")
+    output_root = Path(trial_output).resolve() if trial_output else ROOT
+    output_checkpoints = output_root / "checkpoints"
+    output_checkpoints.mkdir(parents=True, exist_ok=True)
 
     if args.smoke:
         args.steps = 2
@@ -249,7 +253,7 @@ def main() -> int:
     if config.max_length < 64:
         raise ValueError("base checkpoint context window is too small for product continuation")
 
-    corpus_path = ROOT / "data" / f"{args.version}_corpus.txt"
+    corpus_path = output_root / "data" / f"{args.version}_corpus.txt"
     manifest = build_corpus(
         corpus_path,
         product_repeats=args.product_repeats,
@@ -290,12 +294,12 @@ def main() -> int:
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=max(args.steps, 1))
     criterion = nn.CrossEntropyLoss(ignore_index=-100)
 
-    latest_path = checkpoint_dir / f"{args.version}_latest.pt"
-    model_path = checkpoint_dir / f"{args.version}.pt"
-    tokenizer_path = checkpoint_dir / f"{args.version}_tokenizer.json"
-    meta_path = checkpoint_dir / f"{args.version}_meta.json"
-    status_path = checkpoint_dir / f"{args.version}_status.json"
-    log_path = checkpoint_dir / f"{args.version}_train.log"
+    latest_path = output_checkpoints / f"{args.version}_latest.pt"
+    model_path = output_checkpoints / f"{args.version}.pt"
+    tokenizer_path = output_checkpoints / f"{args.version}_tokenizer.json"
+    meta_path = output_checkpoints / f"{args.version}_meta.json"
+    status_path = output_checkpoints / f"{args.version}_status.json"
+    log_path = output_checkpoints / f"{args.version}_train.log"
     if not args.resume_latest and any(p.exists() for p in (latest_path, model_path, tokenizer_path, meta_path, status_path, log_path)):
         raise FileExistsError("output version already exists; use explicit recovery or a new version")
 
