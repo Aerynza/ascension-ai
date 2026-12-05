@@ -416,7 +416,7 @@ def main() -> int:
                 "promotion_status": "not_evaluated",
             })
 
-        if step % args.save_every == 0 and step < args.steps:
+        if step % args.save_every == 0 or step == args.steps:
             save_checkpoint(latest_path, {
                 "version": args.version,
                 "model_state_dict": model.state_dict(),
@@ -439,7 +439,7 @@ def main() -> int:
             log(f"Recovery checkpoint saved at step {step}")
 
     elapsed = time.perf_counter() - started
-    final_loss = windows[-1] if windows else total_loss / max(step - start_step, 1)
+    final_loss = windows[-1] if windows else total_loss / max(step, 1)
     save_checkpoint(model_path, {
         "model_state_dict": model.state_dict(),
         "optimizer_state_dict": optimizer.state_dict(),
