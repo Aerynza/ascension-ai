@@ -260,7 +260,9 @@ def main() -> int:
     roundtrip_probe = "AP understands night-shift context, punctuation, and natural spacing."
     if tokenizer.decode(tokenizer.encode(roundtrip_probe).ids) != roundtrip_probe:
         raise ValueError("base tokenizer failed the exact reversible-text contract")
-    token_ids = tokenizer.encode(corpus_path.read_text(encoding="utf-8")).ids
+    corpus_bytes = corpus_path.read_bytes()
+    manifest["compiled_corpus_sha256"] = hashlib.sha256(corpus_bytes).hexdigest()
+    token_ids = tokenizer.encode(corpus_bytes.decode("utf-8")).ids
     if tokenizer.get_vocab_size() != config.vocab_size:
         raise ValueError("base tokenizer vocabulary does not match the model checkpoint")
 
