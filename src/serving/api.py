@@ -127,6 +127,7 @@ from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.requests import ClientDisconnect
 
 from src.core.capabilities import CAPABILITIES
 from src.core.action_runtime import shell_action_catalog, shell_allows_action, validate_action_receipt
@@ -184,6 +185,20 @@ app.mount("/static", StaticFiles(directory=str(PUBLIC)), name="static")
 
 
 MAX_SIGNED_BODY_BYTES = 1_048_576
+SIGNED_BODY_READ_TIMEOUT_SECONDS = 15
+
+
+class SignedRequestBodyTooLarge(ValueError):
+    """A signed request exceeded the byte limit while streaming."""
+
+
+async def _read_signed_body(request: Request) -> bytes:
+    body = bytearray()
+    async for part in request.stream():
+        if len(body) + len(part) > MAX_SIGNED_BODY_BYTES:
+            raise SignedRequestBodyTooLarge
+        body.extend(part)
+    return bytes(body)
 
 
 def production_service_shells() -> set[str]:
@@ -251,14 +266,17 @@ async def signed_request_boundary(request, call_next):
             return JSONResponse(status_code=400, content={"detail": "Invalid content length"})
         if stated is not None and int(stated) > MAX_SIGNED_BODY_BYTES:
             return JSONResponse(status_code=413, content={"detail": "Request too large"})
-        parts = []
-        size = 0
-        async for part in request.stream():
-            size += len(part)
-            if size > MAX_SIGNED_BODY_BYTES:
-                return JSONResponse(status_code=413, content={"detail": "Request too large"})
-            parts.append(part)
-        body = b"".join(parts)
+        # A series of small chunks cannot reset this total upload deadline.
+        try:
+            body = await asyncio.wait_for(
+                _read_signed_body(request), timeout=SIGNED_BODY_READ_TIMEOUT_SECONDS,
+            )
+        except SignedRequestBodyTooLarge:
+            return JSONResponse(status_code=413, content={"detail": "Request too large"})
+        except asyncio.TimeoutError:
+            return JSONResponse(status_code=408, content={"detail": "Signed request body timed out"})
+        except ClientDisconnect:
+            return JSONResponse(status_code=400, content={"detail": "Signed request body interrupted"})
         request._body = body
         payload = {} if not body else json.loads(body)
         if not isinstance(payload, dict):
