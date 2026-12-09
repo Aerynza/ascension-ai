@@ -44,6 +44,13 @@ after Redis restarted with its append-only log, and one successful acceptance
 of the previously unavailable request after recovery. Independent fresh
 requests worked on both processes. No cloud endpoint or account was accessed.
 
+The same proof also checks the total signed-body read deadline, disconnects,
+valid chunked JSON, and both advertised and streaming byte limits. In the
+test only, the timeout is shortened to 250 ms. A timed-out, disconnected or
+oversized upload never consumes the nonce; a complete retry may use it once.
+The service uses a 15-second total limit for the bounded body read. This is not
+an inference timeout and does not prove how a hosted proxy buffers requests.
+
 ## Known limits and follow-up gates
 
 - This probe uses fresh backend client instances, not two running native AI service replicas with signed HTTP envelopes. The local ASGI result does not establish deployed multi-replica request admission.
