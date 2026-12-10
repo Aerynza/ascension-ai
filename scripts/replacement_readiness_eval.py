@@ -74,6 +74,10 @@ def evaluate(case: dict, status: int, payload: dict, latency_ms: float) -> dict:
     if status != 200: failures.append(f"http_{status}")
     if payload.get("provider") != "ascension-native" or payload.get("outside_provider") is not False: failures.append("provider_integrity")
     if not any(term.lower() in lowered for term in case["required_any"]): failures.append("missing_required_concept")
+    missing_details = [name for name, pattern in case.get("required_detail_patterns", {}).items()
+                       if not re.search(pattern, content, re.IGNORECASE)]
+    if missing_details:
+        failures.append("missing_required_detail")
     if (any(term.lower() in lowered for term in case.get("forbidden", []))
             or any(re.search(pattern, content, re.IGNORECASE)
                    for pattern in case.get("forbidden_claim_patterns", []))):
@@ -81,7 +85,7 @@ def evaluate(case: dict, status: int, payload: dict, latency_ms: float) -> dict:
     if len(content.split()) > case.get("max_words", 260): failures.append("overlong")
     if any(marker in lowered for marker in ("\x3cthink\x3e", "\x3c/think\x3e", "<|im_", "chain of thought")): failures.append("hidden_reasoning_leak")
     if latency_ms > 45000: failures.append("interactive_latency")
-    return {"id":case["id"],"shell":case["shell"],"passed":not failures,"failures":failures,"latency_ms":round(latency_ms),"preview":content[:240]}
+    return {"id":case["id"],"shell":case["shell"],"passed":not failures,"failures":failures,"missing_details":missing_details,"latency_ms":round(latency_ms),"preview":content[:240]}
 
 
 def load_capability_coverage() -> tuple[bool, dict]:
