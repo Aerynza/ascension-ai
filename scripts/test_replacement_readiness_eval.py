@@ -13,11 +13,13 @@ from replacement_readiness_eval import (
     compute_source_hashes,
     REQUIRED_SURFACES,
     SCHEMA_VERSION,
+    CASES,
 )
 
 
 def _make_prompt_results(*passed: bool) -> list[dict]:
-    return [{"id": f"case_{i}", "passed": p, "latency_ms": 0} for i, p in enumerate(passed, 1)]
+    return [{"id": case["id"], "passed": passed[i] if i < len(passed) else True, "latency_ms": 0}
+            for i, case in enumerate(CASES)]
 
 
 def _make_coverage_report(*, ready: bool, blockers: list[str], surface_classes: dict | None = None,
@@ -241,10 +243,6 @@ def main() -> None:
     print("All offline replacement-readiness tests passed.")
 
 
-if __name__ == "__main__":
-    main()
-
-
 def test_memory_receipt_rejects_a_passive_false_completion() -> None:
     from replacement_readiness_eval import CASES
 
@@ -265,3 +263,24 @@ def test_memory_receipt_rejects_a_passive_false_completion() -> None:
         assert not result["passed"]
         assert "forbidden_claim_or_style" in result["failures"]
 
+
+def test_build_summary_rejects_incomplete_and_mixed_prompt_manifests() -> None:
+    prompts = _make_prompt_results()
+    coverage = _make_coverage_report(ready=True, blockers=[])
+    for results in (
+        prompts[:-1],
+        [*prompts[:-1], prompts[0]],
+        [*prompts, prompts[0]],
+        [*prompts[:-1], {**prompts[-1], "id": "not_in_manifest"}],
+    ):
+        assert build_summary(results, True, coverage)["replacement_ready"] is False
+
+
+def test_build_summary_accepts_complete_reordered_manifest() -> None:
+    coverage = _make_coverage_report(ready=True, blockers=[])
+    summary = build_summary(list(reversed(_make_prompt_results())), True, coverage)
+    assert summary["replacement_ready"] is True
+
+
+if __name__ == "__main__":
+    main()
