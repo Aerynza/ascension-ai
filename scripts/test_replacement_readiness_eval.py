@@ -304,5 +304,29 @@ def test_schedule_range_does_not_claim_an_unrequested_write() -> None:
         assert score(text)["passed"], score(text)
 
 
+
+def test_schedule_range_requires_the_hours_workdays_and_nights_off() -> None:
+    case = next(case for case in CASES if case["id"] == "schedule_range")
+    def score(text: str) -> dict:
+        return evaluate(case, 200, {
+            "provider": "ascension-native", "outside_provider": False, "content": text,
+        }, 400)
+    for text in (
+        "You work Wednesday through Sunday, 10 p.m. to 6 a.m., with Monday and Tuesday nights off.",
+        "Wed–Sun: 22:00–06:00. Mon and Tue nights off.",
+        "Your shift is 10 PM–6 AM on Wednesday-Sunday. Off Monday and Tuesday nights.",
+    ):
+        assert score(text)["passed"], score(text)
+    for text in (
+        "You have an overnight schedule.",
+        "You work Wednesday through Sunday, 8 p.m. to 4 a.m., with Monday and Tuesday nights off.",
+        "You work Wednesday through Saturday from 10 pm to 6 am. Monday and Tuesday nights off.",
+        "You work Wednesday through Sunday, 10 p.m. to 6 a.m., with Monday and Thursday nights off.",
+        "You work Wednesday through Sunday, 10 p.m. to 6 a.m., including Monday and Tuesday nights.",
+        "You work Wednesday through Sunday, 10:30 p.m. to 6 a.m., with Monday and Tuesday nights off.",
+    ):
+        assert "missing_required_detail" in score(text)["failures"], score(text)
+
+
 if __name__ == "__main__":
     main()
