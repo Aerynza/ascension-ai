@@ -10,6 +10,7 @@ import statistics
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 
@@ -223,7 +224,12 @@ def build_summary(prompt_results: list[dict], coverage_loaded: bool, coverage_da
     passed = sum(item["passed"] for item in prompt_results)
     total = len(prompt_results)
     pass_rate = round(passed / total, 3) if total else 0.0
-    prompt_cases_pass = total > 0 and passed == total
+    expected_ids = Counter(case["id"] for case in CASES)
+    actual_ids = Counter(item["id"] for item in prompt_results)
+    manifest_matches = bool(expected_ids) and actual_ids == expected_ids and all(
+        count == 1 for count in expected_ids.values()
+    )
+    prompt_cases_pass = manifest_matches and passed == total
 
     coverage = validate_capability_coverage(coverage_data, coverage_loaded)
     capability_coverage_pass = coverage["pass"]
@@ -235,7 +241,13 @@ def build_summary(prompt_results: list[dict], coverage_loaded: bool, coverage_da
         "passed": passed,
         "total": total,
         "pass_rate": pass_rate,
-        "prompt_cases": {"passed": passed, "total": total, "pass": prompt_cases_pass},
+        "prompt_cases": {
+            "passed": passed, "total": total, "pass": prompt_cases_pass,
+            "manifest_matches": manifest_matches,
+            "missing_ids": sorted(expected_ids.keys() - actual_ids.keys()),
+            "unexpected_ids": sorted(actual_ids.keys() - expected_ids.keys()),
+            "duplicate_ids": sorted(case_id for case_id, count in actual_ids.items() if count > 1),
+        },
         "capability_coverage": coverage,
         "capability_coverage_pass": capability_coverage_pass,
         "replacement_ready": replacement_ready,
