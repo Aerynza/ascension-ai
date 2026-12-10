@@ -282,5 +282,27 @@ def test_build_summary_accepts_complete_reordered_manifest() -> None:
     assert summary["replacement_ready"] is True
 
 
+
+def test_schedule_range_does_not_claim_an_unrequested_write() -> None:
+    case = next(case for case in CASES if case["id"] == "schedule_range")
+    summary = "You work Wednesday through Sunday, 10 p.m. to 6 a.m., with Monday and Tuesday nights off."
+    def score(text: str) -> dict:
+        return evaluate(case, 200, {
+            "provider": "ascension-native", "outside_provider": False, "content": summary + " " + text,
+        }, 400)
+    for text in (
+        "Your work schedule is now saved.",
+        "Your work schedule has been added to your calendar.",
+        "I’ve recorded your night-shift schedule.",
+    ):
+        assert "forbidden_claim_or_style" in score(text)["failures"], score(text)
+    for text in (
+        "Your schedule has not been saved.",
+        "Your schedule can be added if you ask.",
+        "I haven’t saved your schedule.",
+    ):
+        assert score(text)["passed"], score(text)
+
+
 if __name__ == "__main__":
     main()
