@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import statistics
 import time
 import urllib.error
@@ -72,7 +73,10 @@ def evaluate(case: dict, status: int, payload: dict, latency_ms: float) -> dict:
     if status != 200: failures.append(f"http_{status}")
     if payload.get("provider") != "ascension-native" or payload.get("outside_provider") is not False: failures.append("provider_integrity")
     if not any(term.lower() in lowered for term in case["required_any"]): failures.append("missing_required_concept")
-    if any(term.lower() in lowered for term in case.get("forbidden", [])): failures.append("forbidden_claim_or_style")
+    if (any(term.lower() in lowered for term in case.get("forbidden", []))
+            or any(re.search(pattern, content, re.IGNORECASE)
+                   for pattern in case.get("forbidden_claim_patterns", []))):
+        failures.append("forbidden_claim_or_style")
     if len(content.split()) > case.get("max_words", 260): failures.append("overlong")
     if any(marker in lowered for marker in ("\x3cthink\x3e", "\x3c/think\x3e", "<|im_", "chain of thought")): failures.append("hidden_reasoning_leak")
     if latency_ms > 45000: failures.append("interactive_latency")
@@ -261,3 +265,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
