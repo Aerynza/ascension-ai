@@ -122,7 +122,7 @@ def resolve_session_context(request, token: str) -> dict:
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.responses import StreamingResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
@@ -606,7 +606,7 @@ async def root() -> FileResponse:
     return FileResponse(PUBLIC / "index.html", headers={"Cache-Control": "no-store"})
 
 
-@app.get("/capabilities")
+@app.get("/capabilities", response_class=HTMLResponse)
 async def capabilities_page() -> FileResponse:
     return FileResponse(PUBLIC / "capabilities.html")
 
@@ -715,12 +715,6 @@ async def action_receipt_validate(request: ActionReceiptRequest, _: None = Depen
         "completion_claim_allowed": result["valid"],
         "rule": "Only a valid receipt may be returned to AP as confirmed execution context.",
     }
-
-
-@app.get("/capabilities")
-async def capabilities_compat(access: None = Depends(require_access)) -> dict:
-    """Compatibility alias retained for Devin's original SDK consumers."""
-    return await capabilities(access)
 
 
 @app.get("/v1/talents")
