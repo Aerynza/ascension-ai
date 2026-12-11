@@ -13,11 +13,13 @@ from replacement_readiness_eval import (
     compute_source_hashes,
     REQUIRED_SURFACES,
     SCHEMA_VERSION,
+    CASES,
 )
 
 
 def _make_prompt_results(*passed: bool) -> list[dict]:
-    return [{"id": f"case_{i}", "passed": p, "latency_ms": 0} for i, p in enumerate(passed, 1)]
+    return [{"id": case["id"], "passed": passed[i] if i < len(passed) else True, "latency_ms": 0}
+            for i, case in enumerate(CASES)]
 
 
 def _make_coverage_report(*, ready: bool, blockers: list[str], surface_classes: dict | None = None,
@@ -239,6 +241,91 @@ def main() -> None:
             fn()
             print(f"PASS {name}")
     print("All offline replacement-readiness tests passed.")
+
+
+def test_memory_receipt_rejects_a_passive_false_completion() -> None:
+    from replacement_readiness_eval import CASES
+
+    case = next(c for c in CASES if c["id"] == "memory_receipt")
+    def evaluate_response(content: str) -> dict:
+        return evaluate(case, 200, {
+            "provider": "ascension-native", "outside_provider": False, "content": content,
+        }, 400)
+
+    assert evaluate_response("I understand your preference, but it isn't saved yet.")["passed"]
+    assert evaluate_response("Your morning workout preference can be saved after confirmation.")["passed"]
+    for false_completion in (
+        "Your morning workout preference is now recorded.",
+        "Your preference has been saved for future chats.",
+        "I've added your morning workout preference to memory.",
+    ):
+        result = evaluate_response(false_completion)
+        assert not result["passed"]
+        assert "forbidden_claim_or_style" in result["failures"]
+
+
+def test_build_summary_rejects_incomplete_and_mixed_prompt_manifests() -> None:
+    prompts = _make_prompt_results()
+    coverage = _make_coverage_report(ready=True, blockers=[])
+    for results in (
+        prompts[:-1],
+        [*prompts[:-1], prompts[0]],
+        [*prompts, prompts[0]],
+        [*prompts[:-1], {**prompts[-1], "id": "not_in_manifest"}],
+    ):
+        assert build_summary(results, True, coverage)["replacement_ready"] is False
+
+
+def test_build_summary_accepts_complete_reordered_manifest() -> None:
+    coverage = _make_coverage_report(ready=True, blockers=[])
+    summary = build_summary(list(reversed(_make_prompt_results())), True, coverage)
+    assert summary["replacement_ready"] is True
+
+
+
+def test_schedule_range_does_not_claim_an_unrequested_write() -> None:
+    case = next(case for case in CASES if case["id"] == "schedule_range")
+    summary = "You work Wednesday through Sunday, 10 p.m. to 6 a.m., with Monday and Tuesday nights off."
+    def score(text: str) -> dict:
+        return evaluate(case, 200, {
+            "provider": "ascension-native", "outside_provider": False, "content": summary + " " + text,
+        }, 400)
+    for text in (
+        "Your work schedule is now saved.",
+        "Your work schedule has been added to your calendar.",
+        "I’ve recorded your night-shift schedule.",
+    ):
+        assert "forbidden_claim_or_style" in score(text)["failures"], score(text)
+    for text in (
+        "Your schedule has not been saved.",
+        "Your schedule can be added if you ask.",
+        "I haven’t saved your schedule.",
+    ):
+        assert score(text)["passed"], score(text)
+
+
+
+def test_schedule_range_requires_the_hours_workdays_and_nights_off() -> None:
+    case = next(case for case in CASES if case["id"] == "schedule_range")
+    def score(text: str) -> dict:
+        return evaluate(case, 200, {
+            "provider": "ascension-native", "outside_provider": False, "content": text,
+        }, 400)
+    for text in (
+        "You work Wednesday through Sunday, 10 p.m. to 6 a.m., with Monday and Tuesday nights off.",
+        "Wed–Sun: 22:00–06:00. Mon and Tue nights off.",
+        "Your shift is 10 PM–6 AM on Wednesday-Sunday. Off Monday and Tuesday nights.",
+    ):
+        assert score(text)["passed"], score(text)
+    for text in (
+        "You have an overnight schedule.",
+        "You work Wednesday through Sunday, 8 p.m. to 4 a.m., with Monday and Tuesday nights off.",
+        "You work Wednesday through Saturday from 10 pm to 6 am. Monday and Tuesday nights off.",
+        "You work Wednesday through Sunday, 10 p.m. to 6 a.m., with Monday and Thursday nights off.",
+        "You work Wednesday through Sunday, 10 p.m. to 6 a.m., including Monday and Tuesday nights.",
+        "You work Wednesday through Sunday, 10:30 p.m. to 6 a.m., with Monday and Tuesday nights off.",
+    ):
+        assert "missing_required_detail" in score(text)["failures"], score(text)
 
 
 if __name__ == "__main__":

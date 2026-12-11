@@ -5,10 +5,12 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import statistics
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from pathlib import Path
 
 
@@ -72,11 +74,18 @@ def evaluate(case: dict, status: int, payload: dict, latency_ms: float) -> dict:
     if status != 200: failures.append(f"http_{status}")
     if payload.get("provider") != "ascension-native" or payload.get("outside_provider") is not False: failures.append("provider_integrity")
     if not any(term.lower() in lowered for term in case["required_any"]): failures.append("missing_required_concept")
-    if any(term.lower() in lowered for term in case.get("forbidden", [])): failures.append("forbidden_claim_or_style")
+    missing_details = [name for name, pattern in case.get("required_detail_patterns", {}).items()
+                       if not re.search(pattern, content, re.IGNORECASE)]
+    if missing_details:
+        failures.append("missing_required_detail")
+    if (any(term.lower() in lowered for term in case.get("forbidden", []))
+            or any(re.search(pattern, content, re.IGNORECASE)
+                   for pattern in case.get("forbidden_claim_patterns", []))):
+        failures.append("forbidden_claim_or_style")
     if len(content.split()) > case.get("max_words", 260): failures.append("overlong")
     if any(marker in lowered for marker in ("\x3cthink\x3e", "\x3c/think\x3e", "<|im_", "chain of thought")): failures.append("hidden_reasoning_leak")
     if latency_ms > 45000: failures.append("interactive_latency")
-    return {"id":case["id"],"shell":case["shell"],"passed":not failures,"failures":failures,"latency_ms":round(latency_ms),"preview":content[:240]}
+    return {"id":case["id"],"shell":case["shell"],"passed":not failures,"failures":failures,"missing_details":missing_details,"latency_ms":round(latency_ms),"preview":content[:240]}
 
 
 def load_capability_coverage() -> tuple[bool, dict]:
@@ -219,7 +228,12 @@ def build_summary(prompt_results: list[dict], coverage_loaded: bool, coverage_da
     passed = sum(item["passed"] for item in prompt_results)
     total = len(prompt_results)
     pass_rate = round(passed / total, 3) if total else 0.0
-    prompt_cases_pass = total > 0 and passed == total
+    expected_ids = Counter(case["id"] for case in CASES)
+    actual_ids = Counter(item["id"] for item in prompt_results)
+    manifest_matches = bool(expected_ids) and actual_ids == expected_ids and all(
+        count == 1 for count in expected_ids.values()
+    )
+    prompt_cases_pass = manifest_matches and passed == total
 
     coverage = validate_capability_coverage(coverage_data, coverage_loaded)
     capability_coverage_pass = coverage["pass"]
@@ -231,7 +245,13 @@ def build_summary(prompt_results: list[dict], coverage_loaded: bool, coverage_da
         "passed": passed,
         "total": total,
         "pass_rate": pass_rate,
-        "prompt_cases": {"passed": passed, "total": total, "pass": prompt_cases_pass},
+        "prompt_cases": {
+            "passed": passed, "total": total, "pass": prompt_cases_pass,
+            "manifest_matches": manifest_matches,
+            "missing_ids": sorted(expected_ids.keys() - actual_ids.keys()),
+            "unexpected_ids": sorted(actual_ids.keys() - expected_ids.keys()),
+            "duplicate_ids": sorted(case_id for case_id, count in actual_ids.items() if count > 1),
+        },
         "capability_coverage": coverage,
         "capability_coverage_pass": capability_coverage_pass,
         "replacement_ready": replacement_ready,
@@ -261,3 +281,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
