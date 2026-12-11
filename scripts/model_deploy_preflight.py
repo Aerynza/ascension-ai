@@ -17,7 +17,8 @@ class PreflightRejected(RuntimeError):
     pass
 
 
-def preflight(env=None, profiles_path=None, aliases_path=None):
+def preflight_for_download(env=None, profiles_path=None, aliases_path=None):
+    """Return public preflight evidence and the exact validated manifest row."""
     env = os.environ if env is None else env
     profiles_path = Path(profiles_path) if profiles_path else ROOT / "config/model_profiles.json"
     aliases_path = Path(aliases_path) if aliases_path else ROOT / "config/profile_aliases.json"
@@ -50,7 +51,7 @@ def preflight(env=None, profiles_path=None, aliases_path=None):
             raise PreflightRejected("RAM budget must be positive")
         if declared > budget:
             raise PreflightRejected("Pinned model is larger than available GGUF RAM budget")
-    return {
+    result = {
         "requested_profile": requested,
         "profile": resolved,
         "label": str(profile.get("label") or resolved),
@@ -60,6 +61,12 @@ def preflight(env=None, profiles_path=None, aliases_path=None):
         "minimum_render_plan": profile.get("minimum_render_plan"),
         "release_quality_verified": False,
     }
+    return result, profile
+
+
+def preflight(env=None, profiles_path=None, aliases_path=None):
+    result, _ = preflight_for_download(env, profiles_path, aliases_path)
+    return result
 
 
 def main():
