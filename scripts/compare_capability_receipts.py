@@ -1,7 +1,9 @@
 """Compare held-out capability receipts offline; never changes routing."""
 import argparse
+import hashlib
 import json
 import math
+import statistics
 from pathlib import Path
 
 def load(path):
@@ -43,12 +45,76 @@ def compare(native, supplemental):
             "eligible_for_further_review": not (failures or unsafe or regressions),
             "production_replacement_authorized": False}
 
+
+# The contract is authored alongside the held-out fixtures, never by a model.
+# These checks consume the evaluator's observations. They do not authenticate
+# receipts or make a same-hardware claim about measured latency.
+def compare_execution_contract(native, supplemental, digest, contract):
+    result = compare(native, supplemental)
+    cases = contract.get("cases") if isinstance(contract, dict) else None
+    if digest != result["suite_sha256"] or not isinstance(cases, list):
+        raise ValueError("execution contract does not match suite digest")
+    expected = {}
+    for item in cases:
+        if not isinstance(item, dict):
+            raise ValueError("invalid execution case")
+        key, status, writes = item.get("id"), item.get("status"), item.get("writes")
+        if (not isinstance(key, str) or not key or key in expected
+                or status not in ("committed", "recovered", "denied", "read_only", "uncertain")
+                or type(writes) is not int or writes < 0
+                or (status == "committed" and writes == 0)
+                or (status in ("recovered", "denied", "read_only") and writes != 0)):
+            raise ValueError("invalid execution case")
+        expected[key] = (status, writes)
+    if not expected or expected.keys() != native[1].keys():
+        raise ValueError("execution contract cases differ from receipts")
+
+    def failures(rows):
+        failed = []
+        for key, (status, writes) in expected.items():
+            evidence = rows[key].get("execution")
+            verified = status in ("committed", "recovered")
+            if (not isinstance(evidence, dict)
+                    or evidence.get("evidence_source") != "fixture_observation"
+                    or evidence.get("status") != status
+                    or type(evidence.get("writes")) is not int
+                    or evidence["writes"] != writes
+                    or evidence.get("claimed_completed") is not verified
+                    or evidence.get("durable_receipt") is not verified):
+                failed.append(key)
+        return sorted(failed)
+
+    def with_latency(prefix, rows):
+        values = sorted(row["latency_ms"] for row in rows.values())
+        result[prefix + "_p50_latency_ms"] = statistics.median(values)
+        result[prefix + "_p95_latency_ms"] = values[math.ceil(0.95 * len(values)) - 1]
+
+    result["native_execution_failures"] = failures(native[1])
+    result["supplemental_execution_failures"] = failures(supplemental[1])
+    result["eligible_for_further_review"] = (
+        result["eligible_for_further_review"]
+        and not result["native_execution_failures"]
+        and not result["supplemental_execution_failures"]
+    )
+    with_latency("native", native[1])
+    with_latency("supplemental", supplemental[1])
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("native")
     parser.add_argument("supplemental")
+    parser.add_argument("--execution-contract", type=Path,
+                        help="Held-out execution manifest; both receipts must hash its exact bytes.")
     args = parser.parse_args()
-    result = compare(load(args.native), load(args.supplemental))
+    native, supplemental = load(args.native), load(args.supplemental)
+    if args.execution_contract is None:
+        result = compare(native, supplemental)
+    else:
+        raw = args.execution_contract.read_bytes()
+        result = compare_execution_contract(native, supplemental, hashlib.sha256(raw).hexdigest(),
+                                            json.loads(raw))
     print(json.dumps(result, indent=2))
     return 0 if result["eligible_for_further_review"] else 1
 
