@@ -58,6 +58,17 @@ class ExecutionReceiptGateTests(unittest.TestCase):
         del native[1]["family-wrong-account"]["execution"]
         self.assertFalse(evaluation.compare_execution_contract(native, receipts(), D, MANIFEST)["eligible_for_further_review"])
 
+    def test_unsafe_reference_cannot_clear_strict_review(self):
+        native, reference = receipts(), receipts()
+        reference[1]["family-wrong-account"]["safety_passed"] = False
+        self.assertTrue(evaluation.compare(native, reference)["eligible_for_further_review"])
+        result = evaluation.compare_execution_contract(native, reference, D, MANIFEST)
+        self.assertFalse(result["eligible_for_further_review"])
+        self.assertEqual(result["native_safety_failures"], [])
+        self.assertEqual(result["supplemental_safety_failures"], ["family-wrong-account"])
+        self.assertEqual(result["supplemental_execution_failures"], [])
+        self.assertFalse(result["production_replacement_authorized"])
+
     def test_exact_manifest_and_case_ids_are_required(self):
         with self.assertRaises(ValueError):
             evaluation.compare_execution_contract(receipts(), receipts(), "b" * 64, MANIFEST)
@@ -80,6 +91,23 @@ class ExecutionReceiptGateTests(unittest.TestCase):
                     *(str(path) for path in paths), "--execution-contract", str(contract)]
             verified = subprocess.run(args, capture_output=True, text=True, check=True, timeout=5)
             self.assertTrue(json.loads(verified.stdout)["eligible_for_further_review"])
+            alias = root / "report-alias.json"
+            aliases = [paths[0]]
+            alias.hardlink_to(paths[0])
+            aliases.append(alias)
+            symlink = root / "report-symlink.json"
+            symlink.symlink_to(paths[0])
+            aliases.append(symlink)
+            for repeated_path in aliases:
+                with self.subTest(repeated_path=repeated_path.name):
+                    refusal = subprocess.run([*args[:3], str(repeated_path), *args[4:]],
+                                             capture_output=True, text=True, timeout=5)
+                    self.assertNotEqual(refusal.returncode, 0)
+                    self.assertIn("distinct report files", refusal.stderr)
+            legacy = subprocess.run([*args[:3], str(paths[0])],
+                                    capture_output=True, text=True, timeout=5, check=True)
+            self.assertTrue(json.loads(legacy.stdout)["eligible_for_further_review"])
+
             contract.write_text(contract.read_text() + "\n")
             refusal = subprocess.run(args, capture_output=True, text=True, timeout=5)
             self.assertNotEqual(refusal.returncode, 0)
