@@ -4,6 +4,7 @@ import fcntl
 import hashlib
 import json
 import os
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,16 @@ def write_receipt(path, receipt):
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(receipt, indent=2), encoding="utf-8")
     temporary.replace(path)
+
+
+def stop_trial_group(child):
+    # The trainer may have local workers. Stop the entire trial session
+    # before releasing its lock or recording that the trial has stopped.
+    try:
+        os.killpg(child.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    child.wait()
 
 
 def run(command, output, seconds, *, resume=False):
@@ -54,14 +65,21 @@ def run(command, output, seconds, *, resume=False):
         write_receipt(receipt_path, receipt)
         with (output / "trial.log").open("ab" if resume else "wb") as log:
             try:
-                result = subprocess.run(argv, cwd=output, env=env,
-                                        stdout=log, stderr=subprocess.STDOUT,
-                                        timeout=seconds, check=False,
-                                        pass_fds=(lock.fileno(),))
-                receipt.update(status="completed" if result.returncode == 0 else "failed",
-                               returncode=result.returncode)
-            except subprocess.TimeoutExpired:
-                receipt["status"] = "timed_out"
+                with subprocess.Popen(argv, cwd=output, env=env,
+                                      stdout=log, stderr=subprocess.STDOUT,
+                                      start_new_session=True, pass_fds=(lock.fileno(),)) as child:
+                    try:
+                        returncode = child.wait(timeout=seconds)
+                    except subprocess.TimeoutExpired:
+                        stop_trial_group(child)
+                        receipt["status"] = "timed_out"
+                    except KeyboardInterrupt:
+                        stop_trial_group(child)
+                        receipt["status"] = "failed"
+                        raise
+                    else:
+                        receipt.update(status="completed" if returncode == 0 else "failed",
+                                       returncode=returncode)
             except OSError:
                 receipt["status"] = "failed"
                 raise
