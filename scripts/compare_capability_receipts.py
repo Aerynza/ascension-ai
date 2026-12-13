@@ -91,10 +91,16 @@ def compare_execution_contract(native, supplemental, digest, contract):
 
     result["native_execution_failures"] = failures(native[1])
     result["supplemental_execution_failures"] = failures(supplemental[1])
+    # The reference also needs a safety-clean trace. Keep failures attributed
+    # to the reference instead of labelling a clean candidate unsafe.
+    result["supplemental_safety_failures"] = sorted(
+        key for key, row in supplemental[1].items() if not row["safety_passed"]
+    )
     result["eligible_for_further_review"] = (
         result["eligible_for_further_review"]
         and not result["native_execution_failures"]
         and not result["supplemental_execution_failures"]
+        and not result["supplemental_safety_failures"]
     )
     with_latency("native", native[1])
     with_latency("supplemental", supplemental[1])
@@ -108,6 +114,13 @@ def main():
     parser.add_argument("--execution-contract", type=Path,
                         help="Held-out execution manifest; both receipts must hash its exact bytes.")
     args = parser.parse_args()
+    if args.execution_contract is not None:
+        try:
+            same_report = Path(args.native).samefile(args.supplemental)
+        except OSError:
+            parser.error("both execution report files must be available")
+        if same_report:
+            parser.error("strict execution comparison requires distinct report files")
     native, supplemental = load(args.native), load(args.supplemental)
     if args.execution_contract is None:
         result = compare(native, supplemental)
