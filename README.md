@@ -58,6 +58,8 @@ Evaluation access is limited to chat/streaming and the capability/talent registr
 
 The interface exposes streaming, stop, shell/tier selection and browser history. A downloaded model is required for general conversation. The explicit local context above fits the current starter conversation instructions; the lower 768-token service default does not fit even a basic AP turn. These local evaluation settings do not change a deployed service. Model-free contract checks do not establish model quality, latency, or production readiness.
 
+New browser chats retain their evaluation shell and tier. Opening history restores those choices. Older chats without scope information remain readable/deletable but are view-only: choose **New chat** to continue without silently sending an old transcript into a different shell. Requests carry at most eleven recent completed turn pairs plus the new message; the full browser history remains visible. This API message-count bound is not an unlimited model context window.
+
 ## Training environment
 
 Model training is intentionally separated from the production web service so Render does not install the CUDA, Torch, Transformers, and dataset toolchain during every deploy.
@@ -148,6 +150,7 @@ The LifeOS router sends the relevant shell, subscription tier, product surface, 
 ```bash
 python scripts/native_conversation_eval.py
 python scripts/replacement_contract_eval.py
+node --test tests/test_standalone_conversation.cjs
 set ASCENSION_AI_BASE_URL=https://aerynza-ai.onrender.com
 set ASCENSION_AI_TEST_TOKEN=<private test token>
 python scripts/replacement_readiness_eval.py

@@ -22,6 +22,7 @@
     canConnect: false,
   };
   const $ = selector => document.querySelector(selector);
+  const conversationState = window.AerynzaConversation;
 
   function buildData(cognition) {
     if (!cognition) return null;
@@ -130,17 +131,6 @@
     } finally { clear(); }
   }
 
-  function parseSseBlock(block) {
-    let event = 'message';
-    const data = [];
-    block.split(/\r?\n/).forEach(line => {
-      if (line.startsWith('event:')) event = line.slice(6).trim();
-      if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
-    });
-    if (!data.length) return null;
-    try { return { event, data: JSON.parse(data.join('\n')) }; } catch (_) { return null; }
-  }
-
   async function streamRequest(payload, onEvent, timeout = 180000, externalSignal = null) {
     const { signal, clear } = withTimeout(timeout, externalSignal);
     try {
@@ -155,31 +145,7 @@
         throw new Error(error.detail || 'Aerynza AI request failed.');
       }
       if (!response.body) return null;
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = '';
-      while (true) {
-        const { value, done } = await reader.read();
-        buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
-        const blocks = buffer.split(/\r?\n\r?\n/);
-        buffer = blocks.pop() || '';
-        for (const block of blocks) {
-          const parsed = parseSseBlock(block);
-          if (!parsed) continue;
-          onEvent(parsed.event, parsed.data);
-          if (parsed.event === 'error') throw new Error(parsed.data.message || 'Native model streaming failed.');
-        }
-        if (done) break;
-      }
-      // Flush any final block that lacks a trailing blank line.
-      if (buffer.trim()) {
-        const parsed = parseSseBlock(buffer.trim());
-        if (parsed) {
-          onEvent(parsed.event, parsed.data);
-          if (parsed.event === 'error') throw new Error(parsed.data.message || 'Native model streaming failed.');
-        }
-      }
-      return true;
+      return await conversationState.readStream(response.body, onEvent);
     } finally { clear(); }
   }
 
@@ -188,20 +154,44 @@
   function save() { localStorage.setItem(SESSION_KEY, JSON.stringify(state.sessions.slice(0, 30))); }
   function load() {
     try { state.sessions = JSON.parse(localStorage.getItem(SESSION_KEY) || '[]').slice(0, 30); } catch (_) { state.sessions = []; }
-    if (!state.sessions.length) createSession(); else state.activeId = state.sessions[0].id;
+    state.sessions = state.sessions.filter(item => item && typeof item.id === 'string' && Array.isArray(item.messages));
+    state.sessions.forEach(item => {
+      item.messages = item.messages.filter(message => message && ['user', 'assistant'].includes(message.role)
+        && typeof message.content === 'string' && message.content.trim());
+    });
+    if (!state.sessions.length) createSession(); else activateSession(state.sessions[0].id);
   }
   function current() { return state.sessions.find(item => item.id === state.activeId); }
   function createSession() {
-    const item = { id: makeId(), title: 'New chat', messages: [] };
+    if (state.busy) return;
+    const item = { id: makeId(), title: 'New chat', messages: [], shell: state.shell, tier: state.tier };
     state.sessions.unshift(item);
     state.activeId = item.id;
     save();
     render();
   }
+  function activateSession(id) {
+    if (state.busy) return;
+    const selected = state.sessions.find(item => item.id === id);
+    if (!selected) return;
+    const validShell = [...$('#shell-select').options].some(option => option.value === selected.shell);
+    const validTier = [...$('#tier-select').options].some(option => option.value === selected.tier);
+    state.activeId = id;
+    if (validShell && validTier) {
+      state.shell = selected.shell;
+      state.tier = selected.tier;
+      $('#shell-select').value = state.shell;
+      $('#tier-select').value = state.tier;
+    }
+    renderStarters();
+    render();
+  }
+
   function removeSession(id) {
+    if (state.busy) return;
     state.sessions = state.sessions.filter(item => item.id !== id);
     if (!state.sessions.length) return createSession();
-    if (state.activeId === id) state.activeId = state.sessions[0].id;
+    if (state.activeId === id) activateSession(state.sessions[0].id);
     save();
     render();
   }
@@ -309,13 +299,15 @@
       const open = document.createElement('button');
       open.type = 'button';
       open.className = `history-item${session.id === state.activeId ? ' active' : ''}`;
-      open.textContent = session.title;
-      open.onclick = () => { state.activeId = session.id; render(); $('#sidebar').classList.remove('open'); };
+      open.textContent = `${session.title}${session.shell && session.tier ? '' : ' · view-only'}`;
+      open.disabled = state.busy;
+      open.onclick = () => { activateSession(session.id); $('#sidebar').classList.remove('open'); };
       const del = document.createElement('button');
       del.type = 'button';
       del.className = 'history-delete';
       del.textContent = '×';
       del.setAttribute('aria-label', `Delete ${session.title}`);
+      del.disabled = state.busy;
       del.onclick = event => { event.stopPropagation(); removeSession(session.id); };
       wrap.append(open, del);
       nav.append(wrap);
@@ -334,7 +326,7 @@
     requestAnimationFrame(() => { $('#conversation').scrollTop = $('#conversation').scrollHeight; });
   }
 
-  function render() { renderHistory(); renderMessages(); }
+  function render() { renderHistory(); renderMessages(); renderAccess(); }
 
   function resize() {
     const input = $('#prompt');
@@ -619,6 +611,9 @@
     if (prompt.startsWith('!')) { toast('Device and provider actions are not available in evaluation.'); return; }
 
     const session = current();
+    if (!conversationState.isScoped(session, state.shell, state.tier)) {
+      toast('This saved chat is view-only. Choose New chat to continue.'); return;
+    }
     state.busy = true;
     appendUserMessage(prompt);
     setBusy('Aerynza native is thinking…');
@@ -628,7 +623,7 @@
     const payload = {
       shell: state.shell,
       tier: state.tier,
-      messages: session.messages.map(({ role, content }) => ({ role, content })),
+      messages: conversationState.messagesFor(session, state.shell, state.tier),
       surface: 'standalone_lab',
       mode: 'conversation',
       context: {},
@@ -693,11 +688,13 @@
       live.content = body.textContent || live.content || '';
       live.meta = `${meta.shell || state.shell} shell · ${meta.tier || state.tier} · ${meta.provider || 'Aerynza native'} · ${meta.model || 'model unknown'} · ${done.latency_ms || 0} ms`;
       metaNode.textContent = live.meta;
+      live.status = 'complete';
       session.messages.push(live);
       save();
       speak(live.content);
     } catch (error) {
       if (error.name === 'AbortError' && abortController.signal.aborted) {
+        live.status = 'stopped';
         live.content = body.textContent.trim() || 'Stopped before any response.';
         live.meta = `${meta.shell || state.shell} · stopped`;
         metaNode.textContent = live.meta;
@@ -708,6 +705,7 @@
         const saved = {
           role: 'assistant',
           content: error.name === 'AbortError' ? 'The native model timed out before completing this response.' : error.message,
+          status: 'error',
           meta: 'Candidate unavailable · no fallback or substitution occurred'
         };
         session.messages.push(saved);
@@ -718,7 +716,8 @@
       state.busy = false;
       state.currentAbort = null;
       $('#stop').hidden = true;
-      $('#send').disabled = !state.accessToken;
+      renderAccess();
+      renderHistory();
       $('#prompt').focus();
       $('#conversation').scrollTop = $('#conversation').scrollHeight;
       setReady(state.health?.candidate_ready ? `${state.health.model} ready` : 'Setup incomplete');
@@ -751,8 +750,13 @@
       : state.canConnect
         ? 'Use the separate evaluation code configured by your local operator. Never enter a service token here.'
         : 'Standalone evaluation is unavailable on this service. Use your authenticated calling product; a service token is not a browser login.';
-    $('#send').disabled = !connected || state.busy;
-    $('#starters').querySelectorAll('button').forEach(button => { button.disabled = !connected || state.busy; });
+    const scoped = conversationState.isScoped(current(), state.shell, state.tier);
+    $('#send').disabled = !connected || state.busy || !scoped;
+    $('#prompt').placeholder = scoped ? 'Message the native model…' : 'Saved chat is view-only. Choose New chat to continue.';
+    $('#new-chat').disabled = state.busy;
+    $('#shell-select').disabled = state.busy;
+    $('#tier-select').disabled = state.busy;
+    $('#starters').querySelectorAll('button').forEach(button => { button.disabled = !connected || state.busy || !scoped; });
   }
 
   function bindAccess() {
