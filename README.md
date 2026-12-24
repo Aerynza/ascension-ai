@@ -43,11 +43,20 @@ The live and deep roles can be deployed as separate services. `render.deep-worke
 python -m venv .venv
 pip install -r requirements.txt
 python scripts/download_model.py
-set ASCENSION_AI_TEST_TOKEN=choose-a-private-test-code
-uvicorn src.serving.api:app --host 0.0.0.0 --port 8000
+set ASCENSION_AI_AUTH_MODE=development
+set ASCENSION_MODEL_PROFILE=starter
+set ASCENSION_MODEL_CONTEXT=1536
+set ASCENSION_AI_TEST_TOKEN=choose-a-separate-code-at-least-16-characters
+uvicorn src.serving.api:app --host 127.0.0.1 --port 8000
 ```
 
-Open `http://localhost:8000` and enter the private test code. The standalone page provides real token streaming, shell selection, and tier selection.
+Open `http://localhost:8000` and connect with the separate evaluation code. On macOS/Linux, use `export NAME=value` instead of `set NAME=value`. The code remains in browser memory only and is forgotten on disconnect or reload; chat history remains in that browser until deleted.
+
+This is an operator-only **non-production conversation evaluator**, not a product login. It accepts a separate `ASCENSION_AI_TEST_TOKEN` (at least 16 characters), never a service token. It is disabled on Render/in production, when device/provider routes are enabled, or when the evaluation code equals a service credential. Use synthetic data and keep the local server bound to loopback unless separately secured. Shell/tier choices are evaluation inputs, not subscription entitlements or authorization.
+
+Evaluation access is limited to chat/streaming and the capability/talent registry; it cannot access private APIs, execute device/provider actions, or use server-side session context. Production callers still require the existing service credential and signed owner/shell admission through the authenticated calling product. The standalone page does not connect to production by entering a service token.
+
+The interface exposes streaming, stop, shell/tier selection and browser history. A downloaded model is required for general conversation. The explicit local context above fits the current starter conversation instructions; the lower 768-token service default does not fit even a basic AP turn. These local evaluation settings do not change a deployed service. Model-free contract checks do not establish model quality, latency, or production readiness.
 
 ## Training environment
 
@@ -149,7 +158,7 @@ The smoke set contains 30 human prompts across AP, LifeOS, NexusHome, NexusFamil
 ## Security boundaries
 
 - The public web page never receives the service token.
-- Requests require a test token or server-to-server service token.
+- Production requests require server-to-server service authentication and signed admission. Separate non-production evaluation codes have a narrowly bounded conversation scope.
 - Context is bounded and supplied per request; the model does not directly query LifeOS databases.
 - The runtime makes no external model call and performs no external action.
 - Model files are checksum-verified on boot.

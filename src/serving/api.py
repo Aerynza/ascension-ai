@@ -109,6 +109,8 @@ def resolve_session_context(request, token: str) -> dict:
     Production requests must carry fresh per-request context from LifeOS until
     trusted actor-scoped and revocable native sessions are independently proven.
     """
+    if _is_lab_token(token) and (getattr(request, "session_id", None) or getattr(request, "persist_context", False)):
+        raise HTTPException(status_code=403, detail="Evaluation access cannot persist session context")
     if _is_production() and (getattr(request, "session_id", None) or getattr(request, "persist_context", False)):
         raise HTTPException(status_code=403, detail="Native session persistence is unavailable")
     if not getattr(request, "session_id", None):
@@ -234,6 +236,8 @@ async def signed_request_boundary(request, call_next):
     if not _is_production():
         return await call_next(request)
     path = request.url.path
+    if path.startswith("/v1/lab/"):
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
     if path in {"/docs", "/redoc", "/openapi.json"}:
         return JSONResponse(status_code=404, content={"detail": "Not found"})
     if request.method == "OPTIONS":
@@ -532,8 +536,45 @@ def require_provider_routes() -> None:
         raise HTTPException(status_code=403, detail="Provider routes are disabled")
 
 
-def require_access(authorization: str | None = Header(default=None)) -> str:
-    """Require a bearer service token. Fail closed when none is configured."""
+# The standalone evaluator is not a product login or a service credential.
+# Exact method/path pairs keep this credential away from tools and private APIs.
+_LAB_ROUTES = frozenset({
+    ("GET", "/v1/talents"), ("GET", "/v1/capabilities"),
+    ("POST", "/v1/stream"), ("POST", "/chat"),
+})
+
+
+def local_lab_enabled() -> bool:
+    token = os.getenv("ASCENSION_AI_TEST_TOKEN", "").strip()
+    return (
+        not _is_production()
+        and len(token) >= 16
+        and not any(_token_matches(token, value) for value in _service_tokens())
+        and not device_routes_enabled()
+        and not provider_routes_enabled()
+    )
+
+
+def _is_lab_token(token: str) -> bool:
+    return local_lab_enabled() and _token_matches(
+        token, os.getenv("ASCENSION_AI_TEST_TOKEN", "").strip(),
+    )
+
+
+def require_lab_access(authorization: str | None = Header(default=None)) -> str:
+    if not local_lab_enabled():
+        raise HTTPException(status_code=404, detail="Standalone evaluation is unavailable")
+    supplied = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else ""
+    if not _is_lab_token(supplied):
+        raise HTTPException(status_code=401, detail="Evaluation code was not accepted")
+    return supplied
+
+
+def require_access(request: Request, authorization: str | None = Header(default=None)) -> str:
+    """Require service auth, or narrowly scoped non-production evaluation access."""
+    supplied = authorization[7:].strip() if authorization and authorization.lower().startswith("bearer ") else ""
+    if (request.method, request.url.path) in _LAB_ROUTES and _is_lab_token(supplied):
+        return supplied
     configured = _service_tokens()
     if not configured:
         detail = "Service token is not configured for production" if _is_production() else "Service token is not configured"
@@ -624,10 +665,16 @@ async def health() -> dict:
         "provider": "Aerynza-Native" if model["ready"] else None,
         "model": model["model"],
         "outside_provider": False,
-        "test_access_configured": bool(os.getenv("ASCENSION_AI_TEST_TOKEN", "").strip()),
-        "service_access_configured": bool(os.getenv("ASCENSION_AI_SERVICE_TOKEN", "").strip()),
+        "test_access_configured": local_lab_enabled(),
+        "standalone_evaluation_enabled": local_lab_enabled(),
+        "service_access_configured": bool(_service_tokens()),
         "runtime": model,
     }
+
+
+@app.get("/v1/lab/access")
+async def lab_access(_: str = Depends(require_lab_access)) -> dict:
+    return {"status": "connected", "scope": "standalone_evaluation", "persistent_context": False}
 
 
 @app.get("/v1/readiness")

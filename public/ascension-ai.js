@@ -18,6 +18,8 @@
     tier: 'lifeos_infinite',
     voiceOn: false,
     currentAbort: null,
+    accessToken: '',
+    canConnect: false,
   };
   const $ = selector => document.querySelector(selector);
 
@@ -120,7 +122,7 @@
       const response = await fetch(path, {
         ...options,
         signal,
-        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
+        headers: { 'Content-Type': 'application/json', ...(state.accessToken && path !== '/health' ? { Authorization: `Bearer ${state.accessToken}` } : {}), ...(options.headers || {}) }
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(payload.detail || 'Aerynza AI request failed.');
@@ -146,7 +148,7 @@
         method: 'POST',
         signal,
         body: JSON.stringify(payload),
-        headers: { 'Content-Type': 'application/json' }
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.accessToken}` }
       });
       if (!response.ok) {
         const error = await response.json().catch(() => ({}));
@@ -519,7 +521,7 @@
       session.messages.push(saved); save(); $('#messages').append(messageNode(saved));
     } finally {
       state.busy = false;
-      $('#send').disabled = false;
+      $('#send').disabled = !state.accessToken;
       $('#prompt').focus();
       $('#conversation').scrollTop = $('#conversation').scrollHeight;
       setReady(state.health?.candidate_ready ? `${state.health.model} ready` : 'Setup incomplete');
@@ -546,7 +548,7 @@
       session.messages.push(saved); save(); $('#messages').append(messageNode(saved));
     } finally {
       state.busy = false;
-      $('#send').disabled = false;
+      $('#send').disabled = !state.accessToken;
       $('#prompt').focus();
       $('#conversation').scrollTop = $('#conversation').scrollHeight;
       setReady(state.health?.candidate_ready ? `${state.health.model} ready` : 'Setup incomplete');
@@ -572,7 +574,7 @@
       session.messages.push(saved); save(); $('#messages').append(messageNode(saved));
     } finally {
       state.busy = false;
-      $('#send').disabled = false;
+      $('#send').disabled = !state.accessToken;
       $('#prompt').focus();
       $('#conversation').scrollTop = $('#conversation').scrollHeight;
       setReady(state.health?.candidate_ready ? `${state.health.model} ready` : 'Setup incomplete');
@@ -603,7 +605,7 @@
       session.messages.push(saved); save(); $('#messages').append(messageNode(saved));
     } finally {
       state.busy = false;
-      $('#send').disabled = false;
+      $('#send').disabled = !state.accessToken;
       $('#prompt').focus();
       $('#conversation').scrollTop = $('#conversation').scrollHeight;
       setReady(state.health?.candidate_ready ? `${state.health.model} ready` : 'Setup incomplete');
@@ -613,7 +615,8 @@
   async function send(text) {
     const prompt = String(text || '').trim();
     if (!prompt || state.busy) return;
-    if (prompt.startsWith('!')) return runAction(prompt);
+    if (!state.accessToken) { toast('Connect with your evaluation code first.'); $('#access-code').focus(); return; }
+    if (prompt.startsWith('!')) { toast('Device and provider actions are not available in evaluation.'); return; }
 
     const session = current();
     state.busy = true;
@@ -628,9 +631,8 @@
       messages: session.messages.map(({ role, content }) => ({ role, content })),
       surface: 'standalone_lab',
       mode: 'conversation',
-      context: shellContext(),
-      session_id: session.id,
-      persist_context: true
+      context: {},
+      persist_context: false
     };
 
     const abortController = new AbortController();
@@ -716,7 +718,7 @@
       state.busy = false;
       state.currentAbort = null;
       $('#stop').hidden = true;
-      $('#send').disabled = false;
+      $('#send').disabled = !state.accessToken;
       $('#prompt').focus();
       $('#conversation').scrollTop = $('#conversation').scrollHeight;
       setReady(state.health?.candidate_ready ? `${state.health.model} ready` : 'Setup incomplete');
@@ -726,6 +728,8 @@
   async function readHealth() {
     try {
       state.health = await request('/health', {}, 12000);
+      state.canConnect = state.health.standalone_evaluation_enabled === true;
+      renderAccess();
       const node = $('#status');
       node.classList.toggle('ready', state.health.candidate_ready);
       const talents = state.talents?.counts?.active;
@@ -735,6 +739,48 @@
     } catch (_) {
       $('#status span').textContent = 'Service unavailable';
     }
+  }
+
+  function renderAccess() {
+    const connected = Boolean(state.accessToken);
+    $('#access-form').hidden = !state.canConnect || connected;
+    $('#disconnect').hidden = !connected;
+    $('#access-title').textContent = connected ? 'Connected for evaluation' : 'Connect to your evaluation service';
+    $('#access-note').textContent = connected
+      ? 'Conversation only. No connected accounts, actions, or server-side session memory. Disconnect or reload to forget the code.'
+      : state.canConnect
+        ? 'Use the separate evaluation code configured by your local operator. Never enter a service token here.'
+        : 'Standalone evaluation is unavailable on this service. Use your authenticated calling product; a service token is not a browser login.';
+    $('#send').disabled = !connected || state.busy;
+    $('#starters').querySelectorAll('button').forEach(button => { button.disabled = !connected || state.busy; });
+  }
+
+  function bindAccess() {
+    $('#access-form').onsubmit = async event => {
+      event.preventDefault();
+      if (!state.canConnect) return;
+      const code = $('#access-code').value.trim();
+      $('#access-code').value = '';
+      $('#connect').disabled = true;
+      $('#access-error').textContent = '';
+      try {
+        const result = await request('/v1/lab/access', { headers: { Authorization: `Bearer ${code}` } }, 12000);
+        if (result.scope !== 'standalone_evaluation') throw new Error('This service did not confirm evaluation access.');
+        state.accessToken = code;
+        renderAccess();
+        $('#prompt').focus();
+      } catch (error) {
+        $('#access-error').textContent = error.name === 'AbortError' ? 'Connection timed out. Try again.' : error.message;
+        $('#access-code').focus();
+      } finally { $('#connect').disabled = false; }
+    };
+    $('#disconnect').onclick = () => {
+      state.accessToken = '';
+      state.currentAbort?.abort();
+      window.speechSynthesis?.cancel();
+      renderAccess();
+      $('#access-code').focus();
+    };
   }
 
   function applyTheme(theme) {
@@ -869,6 +915,8 @@
   }
 
   function bind() {
+    bindAccess();
+    renderAccess();
     bindHistory();
     bindSelectors();
     bindTheme();
@@ -895,7 +943,6 @@
     load();
     bind();
     await readHealth();
-    try { state.talents = await request('/v1/talents', {}, 12000); } catch (_) { state.talents = []; }
     $('#shell').hidden = false;
     render();
     readHealth();
