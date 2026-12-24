@@ -9,6 +9,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600&family=Syne:wght@600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/ascension-ai.css?v=2.7.1">
   <link rel="stylesheet" href="/static/ascension-yahoo.css?v=2.7.0">
+  <link rel="stylesheet" href="/static/standalone-access.css?v=1">
 </head>
 <body>
   <div class="shell" id="shell">
@@ -27,41 +28,39 @@
         <div class="status" id="status"><i></i><span>Checking engine</span></div>
       </header>
 
+      <section class="access-panel" aria-labelledby="access-title">
+        <div>
+          <h2 id="access-title">Connect to your evaluation service</h2>
+          <p id="access-note">Checking whether standalone evaluation is available…</p>
+        </div>
+        <form id="access-form" hidden>
+          <label for="access-code">Evaluation code</label>
+          <div class="access-controls">
+            <input id="access-code" type="password" required maxlength="512" autocomplete="off" spellcheck="false" aria-describedby="access-note access-error">
+            <button id="connect" type="submit">Connect</button>
+          </div>
+          <p id="access-error" role="alert"></p>
+        </form>
+        <button id="disconnect" type="button" hidden>Disconnect</button>
+      </section>
+
       <section class="conversation" id="conversation" aria-live="polite">
         <div class="empty" id="empty">
           <div class="hero-mark">A</div>
           <p class="eyebrow">PERSONAL ASSISTANT</p>
           <h1>What would you like to do?</h1>
-          <p>Private, local, voice-and-text assistant. No cloud AI. Your data stays on this machine.</p>
+          <p>Chat with the native model on your configured service. Chats are saved in this browser; the evaluation code is kept only until you disconnect or reload.</p>
           <div class="starters" id="starters">
-            <button type="button" data-shell="ap" data-prompt="Talk with me like a real friend."><strong>Just chat</strong><span>Ask anything</span></button>
-            <button type="button" data-shell="ap" data-prompt="Use Aerynza Research Assistant."><strong>Research</strong><span>Saved research in chat</span></button>
-            <button type="button" data-shell="ap" data-prompt="Open Notepad for me."><strong>Open an app</strong><span>Type !open notepad</span></button>
-            <button type="button" data-shell="ap" data-prompt="Search Google for the best mechanical keyboards."><strong>Search the web</strong><span>Type !search best keyboards</span></button>
-            <button type="button" data-shell="lifeos" data-prompt="Use Aerynza Finance." hidden><strong>Finance</strong><span>Budget, invest, trading</span></button>
-            <button type="button" data-shell="lifeos" data-prompt="Use Aerynza Health." hidden><strong>Health</strong><span>Track, plan, wellness</span></button>
-            <button type="button" data-shell="lifeos" data-prompt="Use Aerynza Relationships." hidden><strong>Relationships</strong><span>Family, dating, network</span></button>
-            <button type="button" data-shell="lifeos" data-prompt="Use Aerynza Spirituality." hidden><strong>Spirituality</strong><span>Practice, astrology & reflection</span></button>
-            <button type="button" data-shell="creation" data-prompt="Use Aerynza Software Studio." hidden><strong>Engineering</strong><span>Code, cloud, devices</span></button>
-            <button type="button" data-shell="creation" data-prompt="Use Aerynza DALL-E 3." hidden><strong>Image · DALL-E 3</strong><span>Generate images</span></button>
-            <button type="button" data-shell="creation" data-prompt="Use Aerynza Midjourney." hidden><strong>Image · Midjourney</strong><span>Photorealistic images</span></button>
-            <button type="button" data-shell="creation" data-prompt="Use Aerynza Stable Diffusion." hidden><strong>Image · Stable Diffusion</strong><span>Open image generation</span></button>
-            <button type="button" data-shell="creation" data-prompt="Use Aerynza Suno." hidden><strong>Music · Suno</strong><span>Generate tracks</span></button>
-            <button type="button" data-shell="creation" data-prompt="Use Aerynza Udio." hidden><strong>Music · Udio</strong><span>Generate music</span></button>
-            <button type="button" data-shell="creation" data-prompt="Use Aerynza Runway." hidden><strong>Video · Runway</strong><span>Generate clips</span></button>
-            <button type="button" data-shell="creation" data-prompt="Use Aerynza Pika." hidden><strong>Video · Pika</strong><span>Generate videos</span></button>
-            <button type="button" data-shell="creation" data-prompt="Use Aerynza Luma." hidden><strong>Video · Luma</strong><span>Generate videos</span></button>
-            <button type="button" data-shell="nexus_home" data-prompt="Use Aerynza FamilyOS." hidden><strong>FamilyOS</strong><span>Household &amp; life admin</span></button>
-            <button type="button" data-shell="nexus_home" data-prompt="Use Aerynza Cooking." hidden><strong>Cooking</strong><span>Meals & planning</span></button>
-            <button type="button" data-shell="nexus_home" data-prompt="Use Aerynza Garden." hidden><strong>Garden</strong><span>Grow, plan, maintain</span></button>
-            <button type="button" data-shell="nexus_home" data-prompt="Use Aerynza Cleaning." hidden><strong>Cleaning</strong><span>Schedule & routines</span></button>
-            <button type="button" data-shell="nexus_family" data-prompt="Use Aerynza Nexus." hidden><strong>Nexus</strong><span>Extended family &amp; network</span></button>
-            <button type="button" data-shell="nexus_family" data-prompt="Use Aerynza Family Sync." hidden><strong>Family Sync</strong><span>Shared plans</span></button>
-            <button type="button" data-shell="nexus_family" data-prompt="Use Aerynza Relationships." hidden><strong>Relationships</strong><span>Family & dating</span></button>
-            <button type="button" data-shell="sprout" data-prompt="I want to learn something fun." hidden><strong>AerynzaSprout</strong><span>Kid-safe learning</span></button>
-            <button type="button" data-shell="sprout" data-prompt="Help me make a drawing." hidden><strong>Create</strong><span>Imaginative projects</span></button>
-            <button type="button" data-shell="core" data-prompt="Explain a concept to me." hidden><strong>Analyze</strong><span>Neutral reasoning</span></button>
-            <button type="button" data-shell="core" data-prompt="Use Aerynza Code." hidden><strong>Code</strong><span>Review, debug, write</span></button>
+            <button type="button" data-shell="ap" data-prompt="Help me think through a decision."><strong>Think it through</strong><span>Explore a decision</span></button>
+            <button type="button" data-shell="ap" data-prompt="Explain a concept in simple terms."><strong>Learn something</strong><span>Ask for a clear explanation</span></button>
+            <button type="button" data-shell="lifeos" data-prompt="Help me outline priorities for today." hidden><strong>Plan my day</strong><span>Draft priorities, not calendar changes</span></button>
+            <button type="button" data-shell="lifeos" data-prompt="Help me think about a healthy routine." hidden><strong>Build a routine</strong><span>Explore practical ideas</span></button>
+            <button type="button" data-shell="creation" data-prompt="Help me outline a short story." hidden><strong>Shape an idea</strong><span>Draft a creative outline</span></button>
+            <button type="button" data-shell="creation" data-prompt="Help me review a code snippet." hidden><strong>Review code</strong><span>Paste code for discussion</span></button>
+            <button type="button" data-shell="nexus_home" data-prompt="Help me draft a household task plan." hidden><strong>Plan together</strong><span>Draft household responsibilities</span></button>
+            <button type="button" data-shell="nexus_family" data-prompt="Help me draft an invitation for a family gathering." hidden><strong>Bring people together</strong><span>Draft an invitation, not send it</span></button>
+            <button type="button" data-shell="sprout" data-prompt="Explain why the sky is blue." hidden><strong>Explore a question</strong><span>Learn something new</span></button>
+            <button type="button" data-shell="core" data-prompt="Help me compare two approaches to a problem." hidden><strong>Compare ideas</strong><span>Neutral reasoning</span></button>
           </div>
         </div>
         <div class="messages" id="messages"></div>
@@ -71,32 +70,25 @@
         <form class="composer" id="composer">
           <button type="button" id="mic" aria-label="Speak" title="Speak your message">Mic</button>
           <button type="button" id="attach" aria-label="Upload file" title="Upload a text file">File</button>
-          <textarea id="prompt" rows="1" maxlength="12000" placeholder="Message or !command (e.g. !open notepad)…" aria-label="Message Aerynza AI"></textarea>
+          <textarea id="prompt" rows="1" maxlength="12000" placeholder="Message the native model…" aria-label="Message Aerynza AI"></textarea>
           <button id="send" type="submit" aria-label="Send">↑</button>
           <button type="button" id="stop" aria-label="Stop generating" title="Stop generating" hidden>■</button>
           <input type="file" id="file-upload" accept=".txt,.md,.json,.csv,.log,.py,.js,.html,.css,.yml,.yaml" hidden>
           <button type="button" id="voice-toggle" aria-label="Read replies aloud" title="Read replies aloud">Voice</button>
-          <button type="button" id="help" aria-label="Command help" title="Command help">?</button>
+          <button type="button" id="help" aria-label="About this session" title="About this session">?</button>
         </form>
-        <p id="footer-note">Private · Local · Voice and text · Windows + Android + iPhone control · <a href="#" id="help-link">Command help</a> · <a href="/capabilities">Capabilities</a></p>
+        <p id="footer-note">Evaluation only · No connected accounts or actions · <a href="#" id="help-link">About this session</a> · <a href="/capabilities">Capabilities</a></p>
         <div class="command-help" id="command-help" hidden>
-          <p>Type <code>!</code> to run local actions. Examples:</p>
-          <ul>
-            <li><code>!open notepad</code> — open an app</li>
-            <li><code>!search best keyboards</code> — search the web</li>
-            <li><code>!screenshot</code> — capture the screen</li>
-            <li><code>!android list</code> — list connected Android devices</li>
-            <li><code>!iphone test</code> — send a test message via iOS Shortcut</li>
-            <li><code>!dalle a cat in a spacesuit</code> — generate an image with DALL-E 3</li>
-            <li><code>!chain open notepad; wait 1000; type Hello</code> — run multiple actions</li>
-          </ul>
+          <p>This page evaluates conversation only. It cannot open apps, access connected accounts, send messages, or execute actions.</p>
+          <p>Your messages are sent to the configured service and saved in this browser. Use synthetic data on shared devices. Deleting a chat removes its browser copy.</p>
+          <p>Browser voice input may use your browser's own speech service. Native model readiness does not establish production quality or permission to replace another provider.</p>
           <button type="button" id="close-help">Close</button>
         </div>
       </footer>
     </main>
   </div>
   <div class="toast" id="toast" role="status"></div>
-  <script src="/static/ascension-ai.js?v=2.7.0" defer></script>
+  <script src="/static/ascension-ai.js?v=2.8.0" defer></script>
 <script src="/static/az-ambient-bg.js?v=1" data-logo-src="/static/brand/aerynza-gold-logo-watermark.webp" defer></script>
 </body>
 </html>
