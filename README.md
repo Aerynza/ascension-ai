@@ -44,6 +44,8 @@ python -m venv .venv
 pip install -r requirements.txt
 python scripts/download_model.py
 set ASCENSION_AI_AUTH_MODE=development
+set ASCENSION_MODEL_PROFILE=starter
+set ASCENSION_MODEL_CONTEXT=1536
 set ASCENSION_AI_TEST_TOKEN=choose-a-separate-code-at-least-16-characters
 uvicorn src.serving.api:app --host 127.0.0.1 --port 8000
 ```
@@ -54,7 +56,7 @@ This is an operator-only **non-production conversation evaluator**, not a produc
 
 Evaluation access is limited to chat/streaming and the capability/talent registry; it cannot access private APIs, execute device/provider actions, or use server-side session context. Production callers still require the existing service credential and signed owner/shell admission through the authenticated calling product. The standalone page does not connect to production by entering a service token.
 
-The interface exposes streaming, stop, shell/tier selection and browser history. A downloaded model is required for general conversation; model-free contract checks do not establish its quality, latency, or production readiness.
+The interface exposes streaming, stop, shell/tier selection and browser history. A downloaded model is required for general conversation. The explicit local context above fits the current starter conversation instructions; the lower 768-token service default does not fit even a basic AP turn. These local evaluation settings do not change a deployed service. Model-free contract checks do not establish model quality, latency, or production readiness.
 
 ## Training environment
 
