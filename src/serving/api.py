@@ -146,6 +146,7 @@ from src.core.safety import medical_emergency_response
 from src.core.thesis import build_member_thesis_contribution, build_thesis
 from src.serving.http_envelope import signing_enabled, load_signing_configuration, check_http_envelope, replay_nonce_store
 from src.serving.envelope_validation import InvalidEnvelope
+from src.serving.mpt_coach import make_mpt_coach_router
 from src.phone import android_bridge, iphone_bridge
 from src.windows import executor
 
@@ -175,6 +176,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Aerynza AI Native Core", version=APP_VERSION, lifespan=lifespan)
+app.include_router(make_mpt_coach_router(runtime.chat))
 allowed_origins = [value.strip() for value in os.getenv("ASCENSION_AI_ALLOWED_ORIGINS", "").split(",") if value.strip()]
 app.add_middleware(
     CORSMiddleware,
