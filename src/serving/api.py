@@ -146,6 +146,7 @@ from src.core.safety import medical_emergency_response
 from src.core.thesis import build_member_thesis_contribution, build_thesis
 from src.serving.http_envelope import signing_enabled, load_signing_configuration, check_http_envelope, replay_nonce_store
 from src.serving.envelope_validation import InvalidEnvelope
+from src.serving.mpt_coach import make_mpt_coach_router
 from src.phone import android_bridge, iphone_bridge
 from src.windows import executor
 
@@ -175,6 +176,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Aerynza AI Native Core", version=APP_VERSION, lifespan=lifespan)
+app.include_router(make_mpt_coach_router(runtime.chat))
 allowed_origins = [value.strip() for value in os.getenv("ASCENSION_AI_ALLOWED_ORIGINS", "").split(",") if value.strip()]
 app.add_middleware(
     CORSMiddleware,
@@ -233,9 +235,17 @@ async def signed_request_boundary(request, call_next):
     Missing/invalid configuration fails closed; a shared bearer alone never
     authorizes a user-scoped native request.
     """
+    path = request.url.path
+    # This one stateless service capability has its own mandatory credential
+    # and bounded schema. Never exempt a prefix or any private shell endpoint.
+    if path == "/v1/mpt/cue":
+        if request.method != "POST":
+            return JSONResponse(status_code=405, content={"error": "cue_unavailable"})
+        if request.url.query:
+            return JSONResponse(status_code=400, content={"error": "cue_unavailable"})
+        return await call_next(request)
     if not _is_production():
         return await call_next(request)
-    path = request.url.path
     if path.startswith("/v1/lab/"):
         return JSONResponse(status_code=404, content={"detail": "Not found"})
     if path in {"/docs", "/redoc", "/openapi.json"}:

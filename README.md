@@ -168,6 +168,25 @@ The smoke set contains 30 human prompts across AP, LifeOS, NexusHome, NexusFamil
 - CORS is allow-list based.
 - Production replacement remains disabled until quality, safety, privacy, action-integrity, and shell-boundary evaluations pass.
 
+## Optional MPT cue capability
+
+`POST /v1/mpt/cue` is a stateless server-to-server category selector, not private
+shell access or generated coaching prose. It is **off by default**. A deployment
+operator must provision a fresh 64-character lowercase hexadecimal bearer only
+to the trusted MPT backend and set its SHA-256 digest as
+`AERYNZA_MPT_CUE_TOKEN_SHA256` here. Never reuse a service, evaluation, or MPT
+conversation credential, and never expose the bearer to browser code.
+
+The only accepted JSON fields are approved `exercise`, integer `set`/`sets`, and
+`style` (`Mentor`, `Zen`, `Minimalist`, `Sergeant`). The response contains only
+`focus`: `setup`, `movement`, `return`, `caution`, `breathing`, or `tempo`.
+There is no identity, memory, private context, query input, or action access.
+Uploads are capped at 1 KiB/2 seconds and native background inference at 4 seconds;
+a timed-out call retains its busy slot until it actually finishes. Unavailable,
+busy, or invalid model output fails closed; the caller must retain its approved
+local cue. Model-category quality is a separate evaluation, not implied by route
+admission tests. Configuring this capability does not enable native replacement.
+
 ## What is not production-proven yet
 
 The repository contains earlier experimental modules and roadmap concepts. They are not loaded by the native production path and must not be treated as working merely because a file or feature name exists. Multimodal perception, autonomous execution, long-term model training, distributed inference, and most legacy specialist modules still require implementation and evaluation.

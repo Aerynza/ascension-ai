@@ -244,6 +244,39 @@ CAPABILITY_ACTION_MAP: dict[str, dict] = {
 }
 
 
+def _is_payment_request(text: str) -> bool:
+    """Recognize a proposal request, not a recurring expense or a negation.
+
+    This does not authorize or execute a payment. The resulting critical-risk
+    proposal still requires the shell's provider, exact terms, final approval
+    and verified receipt.
+    """
+    amount = r"(?:\$\s*\d+(?:[,.]\d+)*|\d+(?:[,.]\d+)*\s*(?:dollars?|usd))"
+    request = re.compile(
+        r"\b(?:make a payment|send a payment|transfer money|send money"
+        rf"|(?:pay|send|transfer)\s+{amount}\s+(?:to|from)\b"
+        r"|pay\s+(?:the |my |a )?(?:bill|invoice|rent|mortgage|payment|dues|landlord)\b"
+        rf"|pay\s+[a-z][a-z0-9 &'’-]{{0,60}}?\s+{amount}"
+        r"|(?:prepare|draft|set up)\s+(?:[a-z0-9$,. '’-]{0,60}\s+)?payment\b)",
+        re.I,
+    )
+    normalized = str(text or "").lower().replace("’", "'")
+    for clause in re.split(r"[;!?]|\.(?:\s+|$)", normalized):
+        for match in request.finditer(clause):
+            prefix = clause[:match.start()]
+            # Conservative language recognition: never turn "do not pay" or
+            # "I pay $180 a week" into a transaction proposal. Sentence/clause
+            # boundaries let a later explicit request be considered separately.
+            if re.search(r"\b(?:not|never|cannot|can't|don't|won't|shouldn't|wouldn't)\b",
+                         prefix[-80:]):
+                continue
+            if re.search(r"\b(?:i|we)\s+(?:(?:usually|normally|already|currently)\s+)?$",
+                         prefix):
+                continue
+            return True
+    return False
+
+
 def propose_actions(text: str, memory_candidates: list[dict], available_actions: list[str] | None = None) -> list[dict]:
     source = str(text or "")
     lowered = source.lower()
@@ -321,7 +354,7 @@ def propose_actions(text: str, memory_candidates: list[dict], available_actions:
         proposals.append(_proposal("immersive.prepare_world", "Compile an Aerynza-native spatial world manifest; a real engine receipt is required before claiming it rendered.", missing=["target device", "experience mode", "authorized assets"]))
     if re.search(r"\b(?:send|email|message|post)\b", lowered):
         proposals.append(_proposal("messages.send", "External communication requires the user to approve the exact recipient and content.", missing=["recipient", "final content", "connected provider"]))
-    if re.search(r"\b(?:make a payment|send a payment|transfer money|send money|(?:pay|send|transfer)\s+(?:\$\d+|\d+[,.]?\d*\s*(?:dollars?|usd))\s+(?:to|from)\b|pay\s+(?:the |my |a )?(?:bill|invoice|rent|mortgage|payment|dues))\b", lowered):
+    if _is_payment_request(source):
         payment_missing = []
         if not re.search(r"(?:\$|usd\s*)\s*\d+(?:[,.]\d{1,2})?\b", source, re.I):
             payment_missing.append("amount")
